@@ -1,0 +1,4 @@
+fastapi
+uvicorn[standard]
+numpy
+transformers==4.49.0

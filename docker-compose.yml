@@ -1,0 +1,23 @@
+
+services:
+  gigaam-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    container_name: gigaam-v4-server
+
+    ports:
+      - "8013:8000"
+
+    restart: unless-stopped
+
+    environment:
+      HF_HOME: /root/.cache/huggingface
+      PYTHONUNBUFFERED: "1"
+
+    volumes:
+      - gigaam-model-cache:/root/.cache/huggingface
+
+volumes:
+  gigaam-model-cache:
