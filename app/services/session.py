@@ -103,16 +103,16 @@ class ASRSession:
             payload = {
                 "type": "partial",
                 "sequence": self.sequence,
-                "text": self.e2e_text.strip(),
+                "text": self.raw_text.strip(),
                 "e2e": self.e2e_text.strip(),
                 "raw": self.raw_text.strip(),
-                "delta": e2e_delta,
+                "delta": raw_delta,
                 "delta_raw": raw_delta,
             }
         else:
             payload = {
                 "type": "partial",
-                "text": e2e_delta,
+                "text": raw_delta,
                 "e2e": e2e_delta,
                 "raw": raw_delta,
             }
@@ -137,16 +137,16 @@ class ASRSession:
         self.e2e_text += e2e_tail
         payload = {
             "type": "final",
-            "text": self.e2e_text.strip(),
+            "text": self.raw_text.strip(),
             "e2e": self.e2e_text.strip(),
             "raw": self.raw_text.strip(),
-            "delta": e2e_tail,
+            "delta": raw_tail,
             "reason": reason,
         }
         if self.cumulative:
             payload["delta_raw"] = raw_tail
         await self.websocket.send_json(payload)
-        logger.info("Final (%s): %s", reason, self.e2e_text.strip())
+        logger.info("Final (%s): %s", reason, self.raw_text.strip())
         self.buffer.clear()
         self.raw_text = self.e2e_text = ""
         self.speech_started = False
