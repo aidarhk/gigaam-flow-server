@@ -15,6 +15,8 @@ import torch
 from transformers import AutoModel
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
+from interim_router import create_interim_router
+
 
 
 
@@ -260,6 +262,25 @@ async def release_client():
             ACTIVE_CLIENTS,
             MAX_CLIENTS,
         )
+
+
+app.include_router(create_interim_router(
+    create_stream=create_stream,
+    run_partial=run_partial,
+    run_flush=run_flush,
+    acquire_client=acquire_client,
+    release_client=release_client,
+    packet_bytes=PACKET_BYTES,
+    packet_ms=FUTURE_CONTEXT_MS,
+    sample_rate=SAMPLE_RATE,
+    audio_format=AUDIO_FORMAT,
+    vad_speech_rms=VAD_SPEECH_RMS,
+    vad_silence_rms=VAD_SILENCE_RMS,
+    vad_silence_ms=VAD_SILENCE_MS,
+    vad_min_speech_ms=VAD_MIN_SPEECH_MS,
+    calculate_rms=calculate_rms,
+    packet_duration_ms=packet_duration_ms,
+))
 
 
 # ============================================================
@@ -587,6 +608,7 @@ async def root():
         "revision": MODEL_REVISION,
         "device": DEVICE,
         "websocket": "/ws/asr",
+        "interim_websocket": "/ws/asr/interim",
         "sample_rate": SAMPLE_RATE,
         "format": AUDIO_FORMAT,
         "packet_ms": FUTURE_CONTEXT_MS,
