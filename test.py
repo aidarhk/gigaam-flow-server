@@ -18,7 +18,7 @@ from scipy.signal import resample_poly
 # SETTINGS
 # ============================================================
 
-WS_URL = "ws://127.0.0.1:8013/ws/asr"
+WS_URL = "ws://127.0.0.1:8013/ws/asr/interim"
 
 DEVICE_NAME = "BOYALINK"
 HOST_API_NAME = "Windows WDM-KS"
