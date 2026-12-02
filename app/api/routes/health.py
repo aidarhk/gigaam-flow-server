@@ -6,8 +6,7 @@ from app.config import Settings
 from app.services.asr_service import ASRService
 
 
-def create_health_router(service: ASRService, config: Settings,
-                         get_active_clients):
+def create_health_router(service: ASRService, config: Settings):
     router = APIRouter()
 
     @router.get("/")
