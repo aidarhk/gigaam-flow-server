@@ -2,24 +2,21 @@ from __future__ import annotations
 
 import asyncio
 import gc
-import logging
 from contextlib import asynccontextmanager
 
 import torch
-from dotenv import load_dotenv
 from fastapi import FastAPI
 
 from app.api.routes.asr import create_asr_router
 from app.api.routes.health import create_health_router
 from app.config import settings
 from app.services.asr_service import ASRService
-
-load_dotenv()
 logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
-logger = logging.getLogger(__name__)
 
 asr_service = ASRService(settings)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await asyncio.to_thread(asr_service.load_model)
