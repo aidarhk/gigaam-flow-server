@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
+import numpy as np
 import torch
 from transformers import AutoModel
 
@@ -18,6 +19,7 @@ class ASRService:
         self.config = config
         self.model = None
         self.inference_lock = asyncio.Lock()
+        self.active_clients = 0
 
     def load_model(self):
         logger.info("Loading GigaAM %s (%s) on %s",
@@ -54,8 +56,8 @@ class ASRService:
 
     async def partial(self, stream, audio_bytes: bytes) -> tuple[str, str]:
         waveform = torch.from_numpy(
-            __import__("numpy").frombuffer(audio_bytes, dtype="<i2")
-            .astype(__import__("numpy").float32).copy() / 32768.0
+            np.frombuffer(audio_bytes, dtype="<i2")
+            .astype(np.float32).copy() / 32768.0
         )
         async with self.inference_lock:
             result = await asyncio.to_thread(stream.transcribe_partial, waveform)
