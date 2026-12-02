@@ -12,6 +12,9 @@ services:
 
     restart: unless-stopped
 
+    env_file:
+      - .env
+
     environment:
       HF_HOME: /root/.cache/huggingface
       PYTHONUNBUFFERED: "1"
