@@ -18,7 +18,7 @@ RUN pip install --no-cache-dir \
     torch torchaudio \
     --index-url https://download.pytorch.org/whl/cpu
 
-RUN git -c http.sslVerify=false clone --depth 1 \
+RUN git clone --depth 1 \
     https://github.com/salute-developers/GigaAM.git \
     /opt/GigaAM
 
