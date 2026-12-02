@@ -29,6 +29,7 @@ def create_asr_router(service: ASRService, config: Settings) -> APIRouter:
                 await websocket.close(code=1013)
                 return
             active_clients += 1
+            service.active_clients = active_clients
         try:
             await ASRSession(websocket, service, config, cumulative).run()
         except Exception as exc:
@@ -40,6 +41,7 @@ def create_asr_router(service: ASRService, config: Settings) -> APIRouter:
         finally:
             async with client_lock:
                 active_clients = max(0, active_clients - 1)
+                service.active_clients = active_clients
 
     @router.websocket("/ws/asr")
     async def websocket_legacy(websocket: WebSocket):
