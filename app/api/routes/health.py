@@ -24,7 +24,7 @@ def create_health_router(service: ASRService, config: Settings,
             "packet_ms": config.future_context_ms,
             "vad_enabled": True,
             "vad_silence_ms": config.vad_silence_ms,
-            "active_clients": get_active_clients(),
+            "active_clients": service.active_clients,
             "max_clients": config.max_clients,
             "shared_model": True,
         }
