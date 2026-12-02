@@ -174,11 +174,7 @@ async def send_audio(websocket):
 
             await websocket.send(pcm_data)
 
-            print(
-                f"\r[Sending] {len(pcm_data)} bytes PCM16",
-                end="",
-                flush=True
-            )
+            # Keep the console free for live ASR previews.
 
     # Send remaining audio after stopping
     if len(buffer) > 0:
@@ -211,7 +207,8 @@ async def receive_messages(
             continue
 
         message_type = result.get("type", "")
-        text = result.get("text", "").strip()
+        # Prefer raw: it represents numbers as words.
+        text = (result.get("raw") or result.get("text") or "").strip()
 
         # Server is ready
         if message_type == "ready":
@@ -233,11 +230,8 @@ async def receive_messages(
         # Partial recognition
         if message_type == "partial":
             if text:
-                print(
-                    f"\r[PARTIAL] {text}",
-                    end="",
-                    flush=True
-                )
+                # New line prevents sender output from overwriting the preview.
+                print(f"\n[PREVIEW raw] {text}", flush=True)
             continue
 
         # Final recognition
@@ -246,10 +240,7 @@ async def receive_messages(
             or result.get("end_of_utt") is True
         ):
             if text:
-                print(
-                    f"\n[FINAL] {text}",
-                    flush=True
-                )
+                print(f"\n[FINAL raw] {text}", flush=True)
 
             final_event.set()
             continue
