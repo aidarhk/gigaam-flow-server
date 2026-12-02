@@ -20,13 +20,6 @@ logging.basicConfig(level=logging.INFO,
 logger = logging.getLogger(__name__)
 
 asr_service = ASRService(settings)
-active_clients_value = 0
-
-
-def active_clients():
-    return active_clients_value
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await asyncio.to_thread(asr_service.load_model)
@@ -41,7 +34,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="GigaAM v4 Streaming ASR", lifespan=lifespan)
 app.include_router(create_asr_router(asr_service, settings))
-app.include_router(create_health_router(asr_service, settings, active_clients))
+app.include_router(create_health_router(asr_service, settings))
 
 
 if __name__ == "__main__":
