@@ -17,8 +17,20 @@ from scipy.signal import resample_poly
 # SETTINGS
 # ============================================================
 
-WS_URL = "ws://127.0.0.1:8013/ws/asr/interim"
+# Available modes:
+#   "raw" -> GigaAM v4 RNN-T, raw head (numbers as words)
+#   "ctc" -> GigaAM v4 CTC, e2e head (formatted text)
+ASR_MODE = "raw"
 
+ENDPOINTS = {
+    "raw": "/ws/asr/interim",
+    "ctc": "/ws/asr/ctc",
+}
+
+if ASR_MODE not in ENDPOINTS:
+    raise ValueError(f"Unsupported ASR_MODE: {ASR_MODE!r}. Use 'raw' or 'ctc'.")
+
+WS_URL = "ws://127.0.0.1:8013" + ENDPOINTS[ASR_MODE]
 OUTPUT_RATE = 16000
 SEND_SECONDS = 0.3
 BLOCK_SIZE = 0  # 0 = PortAudio chooses a suitable block size
@@ -40,13 +52,7 @@ dropped_blocks = 0
 # ============================================================
 
 def get_default_microphone() -> tuple[int, dict, int, int]:
-    """
-    Gets the default input device from PortAudio.
-
-    On Windows, this follows the default recording device selected in
-    Windows Sound settings. No device name or host API is hard-coded.
-    """
-    devices = sd.query_devices()
+    """Get the default input device selected in Windows Sound settings."""
     default_input = sd.default.device[0]
 
     if default_input is None or int(default_input) < 0:
@@ -63,13 +69,8 @@ def get_default_microphone() -> tuple[int, dict, int, int]:
             f"Устройство по умолчанию не является микрофоном: {device['name']}"
         )
 
-    # Use one or two channels, depending on what the selected microphone supports.
     channels = min(2, int(device["max_input_channels"]))
-
-    # Prefer the device's native default sample rate.
     preferred_rate = int(round(float(device["default_samplerate"])))
-
-    # Check that PortAudio can actually open the selected device at this rate.
     candidates = [preferred_rate, 48000, 44100, 32000, 16000]
     input_rate = None
 
@@ -109,9 +110,7 @@ def audio_callback(indata, frames, time_info, status):
     if stop_event.is_set():
         return
 
-    # PortAudio reuses its callback buffer, so make a copy.
     data = indata.copy()
-
     try:
         audio_queue.put_nowait(data)
     except queue.Full:
@@ -124,20 +123,16 @@ def audio_callback(indata, frames, time_info, status):
 # ============================================================
 
 def convert_to_16khz(audio_data: np.ndarray, input_rate: int) -> bytes:
-    # Convert any number of input channels to mono.
     if audio_data.ndim == 2:
         mono = audio_data.astype(np.float32).mean(axis=1)
     else:
         mono = audio_data.astype(np.float32)
 
-    # Resample using the exact rational ratio.
     divisor = math.gcd(input_rate, OUTPUT_RATE)
     up = OUTPUT_RATE // divisor
     down = input_rate // divisor
-
     converted = resample_poly(mono, up=up, down=down)
 
-    # Little-endian signed 16-bit PCM.
     converted = np.clip(
         np.round(converted),
         -32768,
@@ -168,12 +163,10 @@ async def send_audio(websocket, input_rate: int, channels: int):
         while len(buffer) >= samples_per_chunk:
             chunk = buffer[:samples_per_chunk]
             buffer = buffer[samples_per_chunk:]
-
             pcm_data = convert_to_16khz(chunk, input_rate)
             if pcm_data:
                 await websocket.send(pcm_data)
 
-    # Send the remaining audio after stopping.
     if len(buffer) > 0:
         pcm_data = convert_to_16khz(buffer, input_rate)
         if pcm_data:
@@ -191,6 +184,8 @@ async def receive_messages(
     ready_event: asyncio.Event,
     final_event: asyncio.Event,
 ):
+    mode_label = "raw" if ASR_MODE == "raw" else "ctc/e2e"
+
     async for message in websocket:
         if isinstance(message, bytes):
             continue
@@ -202,11 +197,12 @@ async def receive_messages(
             continue
 
         message_type = result.get("type", "")
-        # Prefer raw: it represents numbers as words.
-        text = (result.get("raw") or result.get("text") or "").strip()
+        text = (result.get("text") or "").strip()
 
         if message_type == "ready":
             print("\n[Server] Model is ready.")
+            print("Model revision:", result.get("model_revision"))
+            print("Primary head:", result.get("primary_head"))
             print("Sample rate:", result.get("sample_rate", OUTPUT_RATE))
             print("Format:", result.get("format", "pcm_s16le"))
             ready_event.set()
@@ -214,12 +210,12 @@ async def receive_messages(
 
         if message_type == "partial":
             if text:
-                print(f"\n[PREVIEW raw] {text}", flush=True)
+                print(f"\n[PREVIEW {mode_label}] {text}", flush=True)
             continue
 
         if message_type == "final" or result.get("end_of_utt") is True:
             if text:
-                print(f"\n[FINAL raw] {text}", flush=True)
+                print(f"\n[FINAL {mode_label}] {text}", flush=True)
             final_event.set()
             continue
 
@@ -262,6 +258,7 @@ async def main():
     print("Input rate:", input_rate)
     print("Input channels:", channels)
     print("Server rate:", OUTPUT_RATE)
+    print("Recognition mode:", ASR_MODE)
     print("Server:", WS_URL)
 
     print("\nConnecting to GigaAM server...")
@@ -286,7 +283,6 @@ async def main():
             await asyncio.wait_for(ready_event.wait(), timeout=120)
 
             print("\nStarting Windows default microphone...")
-
             stream = sd.InputStream(
                 device=device_index,
                 samplerate=input_rate,
@@ -304,6 +300,7 @@ async def main():
             print("\n" + "=" * 55)
             print("RECORDING STARTED")
             print("Microphone selected in Windows is being used.")
+            print("Recognition mode:", ASR_MODE)
             print("Speak into the microphone.")
             print("Press Enter to stop and finalize.")
             print("=" * 55)
