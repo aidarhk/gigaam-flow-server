@@ -12,12 +12,21 @@ from app.services.session import ASRSession
 logger = logging.getLogger(__name__)
 
 
-def create_asr_router(service: ASRService, config: Settings) -> APIRouter:
+def create_asr_router(
+    rnnt_service: ASRService,
+    ctc_service: ASRService,
+    config: Settings,
+) -> APIRouter:
     router = APIRouter()
     client_lock = asyncio.Lock()
     active_clients = 0
 
-    async def serve(websocket: WebSocket, cumulative: bool):
+    async def serve(
+        websocket: WebSocket,
+        service: ASRService,
+        cumulative: bool,
+        primary_head: str,
+    ):
         nonlocal active_clients
         await websocket.accept()
         async with client_lock:
@@ -29,9 +38,16 @@ def create_asr_router(service: ASRService, config: Settings) -> APIRouter:
                 await websocket.close(code=1013)
                 return
             active_clients += 1
-            service.active_clients = active_clients
+            rnnt_service.active_clients = active_clients
+            ctc_service.active_clients = active_clients
         try:
-            await ASRSession(websocket, service, config, cumulative).run()
+            await ASRSession(
+                websocket,
+                service,
+                config,
+                cumulative,
+                primary_head,
+            ).run()
         except Exception as exc:
             logger.exception("ASR websocket session failed")
             try:
@@ -41,14 +57,21 @@ def create_asr_router(service: ASRService, config: Settings) -> APIRouter:
         finally:
             async with client_lock:
                 active_clients = max(0, active_clients - 1)
-                service.active_clients = active_clients
+                rnnt_service.active_clients = active_clients
+                ctc_service.active_clients = active_clients
 
+    # Existing endpoints keep their original RNN-T raw behavior.
     @router.websocket("/ws/asr")
     async def websocket_legacy(websocket: WebSocket):
-        await serve(websocket, cumulative=False)
+        await serve(websocket, rnnt_service, cumulative=False, primary_head="raw")
 
     @router.websocket("/ws/asr/interim")
     async def websocket_interim(websocket: WebSocket):
-        await serve(websocket, cumulative=True)
+        await serve(websocket, rnnt_service, cumulative=True, primary_head="raw")
+
+    # Dedicated CTC model endpoint; its formatted e2e head is the main text.
+    @router.websocket("/ws/asr/ctc")
+    async def websocket_ctc(websocket: WebSocket):
+        await serve(websocket, ctc_service, cumulative=True, primary_head="e2e")
 
     return router
