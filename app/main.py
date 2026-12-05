@@ -40,7 +40,10 @@ async def lifespan(app: FastAPI):
             torch.cuda.empty_cache()
 
 
-app = FastAPI(title="GigaAM v4 Streaming ASR")
+app = FastAPI(
+    title="GigaAM v4 Streaming ASR",
+    lifespan=lifespan,
+)
 app.include_router(create_asr_router(rnnt_service, ctc_service, settings))
 app.include_router(create_health_router(rnnt_service, ctc_service, settings))
 
