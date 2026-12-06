@@ -17,11 +17,8 @@ from scipy.signal import resample_poly
 # SETTINGS
 # ============================================================
 
-# Main endpoint plus a fallback to the standard ASR route on the same port.
-WS_URLS = (
-    "ws://127.0.0.1:8013/ws/asr/interim",
-    "ws://127.0.0.1:8013/ws/asr",
-)
+# Dedicated CTC streaming endpoint.
+WS_URL = "ws://127.0.0.1:8013/ws/asr/ctc"
 WS_OPEN_TIMEOUT = 60
 WS_CONNECT_ATTEMPTS = 3
 WS_RETRY_DELAY = 3
@@ -232,10 +229,20 @@ async def receive_messages(
             continue
 
         message_type = result.get("type", "")
-        text = (result.get("raw") or result.get("text") or "").strip()
+        # The CTC endpoint exposes the e2e head as its primary text.
+        text = (result.get("text") or result.get("e2e") or "").strip()
 
         if message_type == "ready":
-            print("\n[Server] Model is ready.")
+            revision = str(result.get("model_revision", "")).lower()
+            primary_head = str(result.get("primary_head", "")).lower()
+            if revision != "ctc" or primary_head != "e2e":
+                raise RuntimeError(
+                    "Connected endpoint is not configured for CTC "
+                    f"(model_revision={revision!r}, primary_head={primary_head!r})."
+                )
+            print("\n[Server] CTC model is ready.")
+            print("Model revision:", revision)
+            print("Primary output:", primary_head)
             print("Sample rate:", result.get("sample_rate", OUTPUT_RATE))
             print("Format:", result.get("format", "pcm_s16le"))
             ready_event.set()
@@ -243,12 +250,12 @@ async def receive_messages(
 
         if message_type == "partial":
             if text:
-                print(f"\n[PREVIEW raw] {text}", flush=True)
+                print(f"\n[PREVIEW CTC] {text}", flush=True)
             continue
 
         if message_type == "final" or result.get("end_of_utt") is True:
             if text:
-                print(f"\n[FINAL raw] {text}", flush=True)
+                print(f"\n[FINAL CTC] {text}", flush=True)
             final_event.set()
             continue
 
@@ -277,52 +284,51 @@ async def receive_messages(
 # ============================================================
 
 async def connect_to_server():
-    """Retry slow handshakes and try the standard ASR route as fallback."""
+    """Connect only to CTC; never silently fall back to the RNN-T endpoint."""
     errors = []
 
-    for url in WS_URLS:
-        for attempt in range(1, WS_CONNECT_ATTEMPTS + 1):
-            print(
-                f"\n[WebSocket] Connecting to {url} "
-                f"(attempt {attempt}/{WS_CONNECT_ATTEMPTS}, "
-                f"timeout={WS_OPEN_TIMEOUT}s)..."
+    for attempt in range(1, WS_CONNECT_ATTEMPTS + 1):
+        print(
+            f"\n[WebSocket] Connecting to {WS_URL} "
+            f"(attempt {attempt}/{WS_CONNECT_ATTEMPTS}, "
+            f"timeout={WS_OPEN_TIMEOUT}s)..."
+        )
+
+        try:
+            websocket = await websockets.connect(
+                WS_URL,
+                open_timeout=WS_OPEN_TIMEOUT,
+                close_timeout=10,
+                max_size=None,
+                ping_interval=20,
+                ping_timeout=20,
+                proxy=None,
             )
+            print(f"[WebSocket] Connected: {WS_URL}")
+            return websocket
 
-            try:
-                websocket = await websockets.connect(
-                    url,
-                    open_timeout=60,
-                    close_timeout=10,
-                    max_size=None,
-                    ping_interval=20,
-                    ping_timeout=20,
-                    proxy=None,
-                )
-                print(f"[WebSocket] Connected: {url}")
-                return websocket
+        except asyncio.TimeoutError:
+            message = f"Handshake timeout after {WS_OPEN_TIMEOUT}s"
+            errors.append(message)
+            print(f"[WebSocket] {message}")
 
-            except asyncio.TimeoutError:
-                message = f"{url}: handshake timeout after {WS_OPEN_TIMEOUT}s"
-                errors.append(message)
-                print(f"[WebSocket] {message}")
+        except Exception as error:
+            message = f"{type(error).__name__}: {error}"
+            errors.append(message)
+            print(f"[WebSocket] {message}")
 
-            except Exception as error:
-                message = f"{url}: {type(error).__name__}: {error}"
-                errors.append(message)
-                print(f"[WebSocket] {message}")
+            # An HTTP status error usually means the route is unavailable.
+            if "InvalidStatus" in type(error).__name__:
+                break
 
-                # An HTTP status error usually means this route is not valid.
-                if "InvalidStatus" in type(error).__name__:
-                    break
-
-            if attempt < WS_CONNECT_ATTEMPTS:
-                await asyncio.sleep(WS_RETRY_DELAY)
+        if attempt < WS_CONNECT_ATTEMPTS:
+            await asyncio.sleep(WS_RETRY_DELAY)
 
     details = "\n".join(f"  - {item}" for item in errors)
     raise RuntimeError(
-        "Could not connect to GigaAM over WebSocket.\n"
-        f"Endpoints tried:\n{details}\n"
-        "Check the server logs and WebSocket route."
+        "Could not connect to the GigaAM CTC WebSocket.\n"
+        f"Endpoint: {WS_URL}\n{details}\n"
+        "Check that the CTC model is loaded and /ws/asr/ctc is available."
     )
 
 
@@ -353,9 +359,7 @@ async def main():
     print("Input channels:", CHANNELS)
     print("Output rate:", OUTPUT_RATE)
     print("Output format: mono PCM16")
-    print("Server endpoints:")
-    for url in WS_URLS:
-        print(" -", url)
+    print("CTC endpoint:", WS_URL)
 
     print("\nConnecting to GigaAM server...")
     websocket = await connect_to_server()
@@ -412,8 +416,9 @@ async def main():
                 await asyncio.gather(sender_task, return_exceptions=True)
 
         try:
+            final_event.clear()
             await websocket.send("flush")
-            print("[GigaAM] Flush sent.")
+            print("[GigaAM CTC] Flush sent.")
         except websockets.ConnectionClosed:
             print("[GigaAM] Connection already closed.")
 
